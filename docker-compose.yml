@@ -1,0 +1,120 @@
+---
+services:
+    php:
+        build: ./php/${PHP_VERSION}
+        volumes:
+            - ${SITE_PATH}:/var/www/laravel
+            - ./logs/php:/var/log/php
+        environment:
+            TZ: Europe/Moscow
+        networks:
+            - laraveldock
+        restart: unless-stopped
+        security_opt:
+            - no-new-privileges:true
+        tmpfs:
+            - /tmp
+
+    workspace:
+        build:
+            context: ./workspace/
+            args:
+                NODE_VERSION: ${NODE_VERSION:-22.11.0}
+                PHP_WORKSPACE_VERSION: ${PHP_WORKSPACE_VERSION:-8.3}
+        volumes:
+            - ${SITE_PATH}:/var/www/laravel
+            - ~/.ssh:/var/www/.ssh:ro
+            - ~/.ssh:/root/.ssh:ro
+        tty: true
+        networks:
+            laraveldock:
+                ipv4_address: 172.19.0.12
+        restart: unless-stopped
+        profiles:
+            - workspace
+
+    web_server:
+        build: ./${WEB_SERVER_TYPE}
+        volumes:
+            - ${SITE_PATH}:/var/www/laravel
+            - ./logs/${WEB_SERVER_TYPE}:/var/log/${WEB_SERVER_TYPE}
+        ports:
+            - '${INTERFACE}:80:80'
+            - '${INTERFACE}:443:443'
+        networks:
+            laraveldock:
+                ipv4_address: 172.19.0.9
+        environment:
+            TZ: Europe/Moscow
+        restart: unless-stopped
+
+    db:
+        build: ./${DB_SERVER_TYPE}
+        platform: linux/amd64
+        volumes:
+            - ./${DB_SERVER_TYPE}/init:/docker-entrypoint-initdb.d
+            - ./logs/db:/var/log/mysql
+            - db:/var/lib/mysql
+        ports:
+            - '${INTERFACE}:3306:3306'
+        environment:
+            MYSQL_DATABASE: ${MYSQL_DATABASE}
+            MYSQL_USER: ${MYSQL_USER}
+            MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+            MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+            TZ: Europe/Moscow
+        networks:
+            - laraveldock
+        restart: unless-stopped
+
+    redis:
+        image: redis:7-alpine
+        networks:
+            - laraveldock
+        environment:
+            TZ: Europe/Moscow
+        restart: unless-stopped
+        volumes:
+            - redis:/data
+
+    memcached:
+        image: memcached:latest
+        networks:
+            - laraveldock
+        environment:
+            TZ: Europe/Moscow
+        restart: unless-stopped
+
+    adminer:
+        image: dockette/adminer:full
+        ports:
+            - '${INTERFACE}:8080:80'
+        environment:
+            UPLOAD: 256M
+            TZ: Europe/Moscow
+        restart: unless-stopped
+        networks:
+            - laraveldock
+
+    mailpit:
+        image: axllent/mailpit:latest
+        ports:
+            - '${INTERFACE}:8025:8025'  # Web UI
+            - '${INTERFACE}:1025:1025'  # SMTP
+        networks:
+            - laraveldock
+        environment:
+            TZ: Europe/Moscow
+        restart: unless-stopped
+
+volumes:
+    db:
+        driver: local
+    redis:
+        driver: local
+
+networks:
+    laraveldock:
+        ipam:
+            config:
+                - subnet: 172.19.0.0/24
